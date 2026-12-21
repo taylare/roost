@@ -266,6 +266,95 @@ document.querySelectorAll('#frequency button').forEach((button) => button.addEve
 }));
 window.addEventListener('resize', debounce(() => current.result && drawLoan(), 200));
 
+/* ---------- What if? ---------- */
+
+// Each scenario is one change to the loan set above
+const SCENARIOS = [
+    { id: 'up1', name: 'Rates rise 1%', change: (loan) => ({ annualRate: loan.annualRate + 1, rateChanges: loan.rateChanges.map((c) => ({ ...c, annualRate: c.annualRate + 1 })) }) },
+    { id: 'down', name: 'Rates fall 0.5%', change: (loan) => ({ annualRate: Math.max(0, loan.annualRate - 0.5), rateChanges: loan.rateChanges.map((c) => ({ ...c, annualRate: Math.max(0, c.annualRate - 0.5) })) }) },
+    { id: 'extra', name: '$200 more each repayment', change: (loan) => ({ extraRepayment: loan.extraRepayment + 200 }) },
+    { id: 'offset', name: '$30k more in offset', change: (loan) => ({ offsetBalance: loan.offsetBalance + 30000 }) },
+    { id: 'short', name: '5 years shorter', change: (loan) => ({ termYears: Math.max(1, loan.termYears - 5), interestOnlyYears: Math.min(loan.interestOnlyYears, Math.max(0, loan.termYears - 6)) }) },
+    { id: 'fortnight', name: 'Pay half each fortnight', change: (loan) => ({ frequency: 'FORTNIGHTLY', extraRepayment: Math.max(0, Math.round((current.result.summary.firstRepayment / 2 - current.result.summary.firstRepayment * 12 / 26) * 100) / 100) }) }
+];
+const chosen = new Set(['up1', 'extra']);
+const LINE_COLOURS = ['#F4823C', '#B3261E', '#0F8B8D', '#3B2A23'];
+let compareSequence = 0;
+let lastComparison = null;
+
+function drawChips()
+{
+    $('scenarioChips').replaceChildren(...SCENARIOS
+        // "Half each fortnight" only means something when repaying monthly
+        .filter((s) => s.id !== 'fortnight' || frequency() === 'MONTHLY')
+        .map((s) => h('button', {
+            type: 'button', class: 'chip', 'aria-pressed': String(chosen.has(s.id)),
+            disabled: !chosen.has(s.id) && chosen.size >= 3,
+            onclick: () => {
+                chosen.has(s.id) ? chosen.delete(s.id) : chosen.add(s.id);
+                drawChips();
+                updateComparison();
+            }
+        }, s.name)));
+}
+
+/** A difference shown as words, coloured by whether it is good news. */
+function difference(value, format, lessWord, moreWord)
+{
+    if (value === 0) {
+        return h('span', { class: 'note' }, 'same');
+    }
+    return h('span', { class: value < 0 ? 'good' : 'costly' }, format(Math.abs(value)) + ' ' + (value < 0 ? lessWord : moreWord));
+}
+
+function drawComparison()
+{
+    const outcomes = lastComparison;
+    $('compareTable').replaceChildren(h('table', null,
+        h('thead', null, h('tr', null, h('th', null, ''), outcomes.map((o) => h('th', null, o.name)))),
+        h('tbody', null,
+            h('tr', null, h('td', null, 'First repayment'), outcomes.map((o) => h('td', null, cents(o.summary.firstRepayment)))),
+            h('tr', null, h('td', null, 'Total interest'), outcomes.map((o) => h('td', null, money(o.summary.totalInterest)))),
+            h('tr', null, h('td', null, 'Interest difference'), outcomes.map((o, i) => h('td', null, i ? difference(o.interestDifference, money, 'less', 'more') : ''))),
+            h('tr', null, h('td', null, 'Paid off'), outcomes.map((o) => h('td', null, monthYear(o.summary.payoffDate)))),
+            h('tr', null, h('td', null, 'Time difference'), outcomes.map((o, i) => h('td', null, i ? difference(o.monthsDifference, duration, 'sooner', 'later') : '')))
+        )
+    ));
+    lineChart($('compareChart'), $('compareLegend'),
+        outcomes.map((o, i) => ({ name: o.name, colour: LINE_COLOURS[i], points: o.balanceByYear })));
+}
+
+async function updateComparison()
+{
+    if (!current.request) {
+        return;
+    }
+    const picked = SCENARIOS.filter((s) => chosen.has(s.id) && (s.id !== 'fortnight' || frequency() === 'MONTHLY'));
+    const sequence = ++compareSequence;
+
+    if (picked.length === 0) {
+        $('compareTable').replaceChildren(h('p', { class: 'note' }, 'Pick a change above to compare it with your loan.'));
+        $('compareChart').replaceChildren();
+        $('compareLegend').replaceChildren();
+        lastComparison = null;
+        return;
+    }
+    const scenarios = [{ name: 'Your loan', loan: current.request }]
+        .concat(picked.map((s) => ({ name: s.name, loan: { ...current.request, ...s.change(current.request) } })));
+    const result = await post('/api/loans/compare', { scenarios: scenarios });
+    if (sequence !== compareSequence) {
+        return;
+    }
+    showError('compareError', result.ok ? '' : result.message);
+    if (result.ok) {
+        lastComparison = result.data.scenarios;
+        drawComparison();
+    }
+}
+
+loanListeners.push(() => { drawChips(); updateComparison(); });
+window.addEventListener('resize', debounce(() => lastComparison && drawComparison(), 200));
+
 /* ---------- Start ---------- */
 
 showSliderValues();
