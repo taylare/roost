@@ -167,6 +167,8 @@ function loanRequest()
 
 function showSliderValues()
 {
+    // Interest-only has to be shorter than the whole loan, so the slider's limit follows the term
+    $('interestOnly').max = Math.min(10, Number($('years').value) - 1);
     const change = Number($('change').value);
     $('amountOut').textContent = money($('amount').value);
     $('rateOut').textContent = Number($('rate').value).toFixed(2) + '%';
@@ -210,13 +212,13 @@ function drawLoan()
     $('repaymentNote').textContent = notes.join(', ');
 
     const saving = summary.interestSaved > 0;
-    $('loanStats').replaceChildren(
+    $('loanStats').replaceChildren(...[
         stat('Total interest', money(summary.totalInterest)),
         stat('Total repaid', money(summary.totalRepaid)),
         stat('Paid off', monthYear(summary.payoffDate)),
         saving ? stat('Interest you save', money(summary.interestSaved), true) : null,
         saving && summary.monthsSaved > 0 ? stat('Finished sooner by', duration(summary.monthsSaved), true) : null
-    );
+    ].filter(Boolean));
 
     const series = [{ name: 'Your loan', colour: '#F4823C', points: balanceByYear(result.schedule, perYear) }];
     if (baseline) {
@@ -268,6 +270,16 @@ window.addEventListener('resize', debounce(() => current.result && drawLoan(), 2
 
 /* ---------- What if? ---------- */
 
+/** The extra needed so that each fortnightly payment is exactly half of today's monthly one. */
+function topUpToHalf(loan)
+{
+    const rate = loan.annualRate / 100 / 26;
+    const payments = loan.termYears * 26;
+    const level = rate === 0 ? loan.amount / payments : (loan.amount * rate) / (1 - Math.pow(1 + rate, -payments));
+    const half = current.result.summary.firstRepayment / 2;
+    return Math.max(0, Math.round((half - Math.round(level * 100) / 100) * 100) / 100);
+}
+
 // Each scenario is one change to the loan set above
 const SCENARIOS = [
     { id: 'up1', name: 'Rates rise 1%', change: (loan) => ({ annualRate: loan.annualRate + 1, rateChanges: loan.rateChanges.map((c) => ({ ...c, annualRate: c.annualRate + 1 })) }) },
@@ -275,18 +287,23 @@ const SCENARIOS = [
     { id: 'extra', name: '$200 more each repayment', change: (loan) => ({ extraRepayment: loan.extraRepayment + 200 }) },
     { id: 'offset', name: '$30k more in offset', change: (loan) => ({ offsetBalance: loan.offsetBalance + 30000 }) },
     { id: 'short', name: '5 years shorter', change: (loan) => ({ termYears: Math.max(1, loan.termYears - 5), interestOnlyYears: Math.min(loan.interestOnlyYears, Math.max(0, loan.termYears - 6)) }) },
-    { id: 'fortnight', name: 'Pay half each fortnight', change: (loan) => ({ frequency: 'FORTNIGHTLY', extraRepayment: Math.max(0, Math.round((current.result.summary.firstRepayment / 2 - current.result.summary.firstRepayment * 12 / 26) * 100) / 100) }) }
+    { id: 'fortnight', name: 'Pay half each fortnight', change: (loan) => ({ frequency: 'FORTNIGHTLY', extraRepayment: topUpToHalf(loan) }) }
 ];
 const chosen = new Set(['up1', 'extra']);
 const LINE_COLOURS = ['#F4823C', '#B3261E', '#0F8B8D', '#3B2A23'];
 let compareSequence = 0;
 let lastComparison = null;
 
+function halfPaymentsApply()
+{
+    return frequency() === 'MONTHLY' && Number($('interestOnly').value) === 0;
+}
+
 function drawChips()
 {
     $('scenarioChips').replaceChildren(...SCENARIOS
         // "Half each fortnight" only means something when repaying monthly
-        .filter((s) => s.id !== 'fortnight' || frequency() === 'MONTHLY')
+        .filter((s) => s.id !== 'fortnight' || halfPaymentsApply())
         .map((s) => h('button', {
             type: 'button', class: 'chip', 'aria-pressed': String(chosen.has(s.id)),
             disabled: !chosen.has(s.id) && chosen.size >= 3,
@@ -329,7 +346,7 @@ async function updateComparison()
     if (!current.request) {
         return;
     }
-    const picked = SCENARIOS.filter((s) => chosen.has(s.id) && (s.id !== 'fortnight' || frequency() === 'MONTHLY'));
+    const picked = SCENARIOS.filter((s) => chosen.has(s.id) && (s.id !== 'fortnight' || halfPaymentsApply()));
     const sequence = ++compareSequence;
 
     if (picked.length === 0) {
@@ -416,7 +433,7 @@ async function checkAffordability()
         }, 'Try that amount')
         : null;
 
-    $('affordResult').replaceChildren(
+    $('affordResult').replaceChildren(...[
         h('div', { class: 'verdict ' + data.decision }, h('b', null, VERDICTS[data.decision]), h('span', null, data.headline)),
         h('div', { class: 'stats' },
             stat('Most you could borrow', money(data.maximumLoan), true),
@@ -424,7 +441,8 @@ async function checkAffordability()
             stat('Tested at ' + data.assessmentRate.toFixed(2) + '%', cents(data.assessedRepayment)),
             stat('Take-home pay a month', money(data.netIncome))),
         useMaximum,
-        ...data.rules.map(ruleCard));
+        ...data.rules.map(ruleCard)
+    ].filter(Boolean));
 }
 
 $('affordForm').addEventListener('submit', (event) => {
