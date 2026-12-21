@@ -20,3 +20,27 @@ management:
     web:
       exposure:
         include: health
+
+# Illustrative lending policy for the demo. These are not any real lender's rules.
+roost:
+  affordability:
+    rate-buffer: 3.00                  # assess repayments at the loan rate plus this many points
+    max-repayment-to-income: 35        # per cent of gross monthly income, including other debts
+    warn-repayment-to-income: 30
+    max-debt-to-income: 6              # new loan plus card limits, as a multiple of gross annual income
+    warn-debt-to-income: 5
+    max-loan-to-value: 95              # per cent of the property value
+    insurance-loan-to-value: 80        # above this, lenders mortgage insurance usually applies
+    credit-card-monthly: 3.8           # per cent of the card limit counted as a monthly repayment
+    single-living-floor: 2200          # lowest monthly living costs assumed for one adult
+    extra-adult-floor: 900
+    dependant-floor: 600
+    minimum-surplus: 200               # less than this left each month is flagged for review
+    medicare-levy: 2
+    # Simplified resident income tax brackets (2025-26), without offsets
+    tax-brackets:
+      - { over: 0, rate: 0 }
+      - { over: 18200, rate: 16 }
+      - { over: 45000, rate: 30 }
+      - { over: 135000, rate: 37 }
+      - { over: 190000, rate: 45 }
