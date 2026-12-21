@@ -1,0 +1,24 @@
+# systemd unit for running Roost on a small server
+[Unit]
+Description=Roost loan and mortgage engine
+After=network.target
+
+[Service]
+# A throwaway user with no login and no write access
+DynamicUser=yes
+# Only Apache can reach the app. Port 8081 leaves 8080 free for Pigeon Post
+Environment=SERVER_ADDRESS=127.0.0.1
+Environment=SERVER_PORT=8081
+# Keep memory use small: capped heap and the single-threaded garbage collector
+ExecStart=/usr/bin/java -Xmx128m -XX:+UseSerialGC -jar /srv/roost/target/roost-0.1.0.jar
+MemoryMax=320M
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
