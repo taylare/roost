@@ -355,6 +355,85 @@ async function updateComparison()
 loanListeners.push(() => { drawChips(); updateComparison(); });
 window.addEventListener('resize', debounce(() => lastComparison && drawComparison(), 200));
 
+/* ---------- Can I afford it? ---------- */
+
+const VERDICTS = { APPROVED: 'Looks affordable', NEEDS_REVIEW: 'Needs a closer look', DECLINED: 'Declined' };
+let affordChecked = false;
+let affordSequence = 0;
+
+function affordRequest()
+{
+    const number = (id) => Math.max(0, Number($(id).value) || 0);
+    const incomes = [number('income1'), number('income2')].filter((value, index) => index === 0 || value > 0);
+    return {
+        annualIncomes: incomes,
+        monthlyExpenses: number('expenses'),
+        monthlyDebtRepayments: number('debts'),
+        creditCardLimits: number('cards'),
+        dependants: Math.round(number('dependants')),
+        loanAmount: current.request.amount,
+        annualRate: current.request.annualRate,
+        termYears: current.request.termYears,
+        propertyValue: number('property') || null
+    };
+}
+
+function ruleCard(rule)
+{
+    const format = { PERCENT: (v) => v + '%', TIMES: (v) => v + 'x', DOLLARS: (v) => money(v) }[rule.unit];
+    // For "money left over" more is better, so the bar fills as the surplus grows
+    const share = rule.unit === 'DOLLARS' ? rule.actual / Math.max(2000, rule.actual) : rule.actual / rule.limit;
+    return h('div', { class: 'rule ' + rule.status },
+        h('header', null, h('span', null, rule.title), h('span', null, format(rule.actual))),
+        h('div', { class: 'meter' }, h('span', { style: 'width:' + Math.max(0, Math.min(100, share * 100)) + '%' })),
+        h('div', { class: 'note' }, rule.explanation));
+}
+
+async function checkAffordability()
+{
+    if (!current.request) {
+        return;
+    }
+    const sequence = ++affordSequence;
+    const result = await post('/api/affordability', affordRequest());
+    if (sequence !== affordSequence) {
+        return;
+    }
+    showError('affordError', result.ok ? '' : result.message);
+    if (!result.ok) {
+        return;
+    }
+    affordChecked = true;
+    const data = result.data;
+    const useMaximum = data.maximumLoan >= 50000 && data.maximumLoan < current.request.amount
+        ? h('button', {
+            type: 'button', class: 'chip', onclick: () => {
+                // The slider moves in $10,000 steps, so round down to stay within the limit
+                $('amount').value = Math.floor(data.maximumLoan / 10000) * 10000;
+                showSliderValues();
+                updateLoan();
+            }
+        }, 'Try that amount')
+        : null;
+
+    $('affordResult').replaceChildren(
+        h('div', { class: 'verdict ' + data.decision }, h('b', null, VERDICTS[data.decision]), h('span', null, data.headline)),
+        h('div', { class: 'stats' },
+            stat('Most you could borrow', money(data.maximumLoan), true),
+            stat('Repayment a month', cents(data.actualRepayment)),
+            stat('Tested at ' + data.assessmentRate.toFixed(2) + '%', cents(data.assessedRepayment)),
+            stat('Take-home pay a month', money(data.netIncome))),
+        useMaximum,
+        ...data.rules.map(ruleCard));
+}
+
+$('affordForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    checkAffordability();
+});
+// Once a decision is showing, keep it in step with the loan sliders
+loanListeners.push(() => affordChecked && checkAffordability());
+
 /* ---------- Start ---------- */
 
 showSliderValues();
