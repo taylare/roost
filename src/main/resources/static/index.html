@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Roost: a home loan calculator that shows its working</title>
+    <meta name="description" content="A home loan and mortgage engine built with Java and Spring Boot.">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Instrument+Sans:wght@400;600;700&display=swap">
+    <link rel="stylesheet" href="/roost.css">
+</head>
+<body>
+<header class="top">
+    <a class="brand" href="#"><img src="/favicon.svg" alt="">Roost</a>
+    <nav aria-label="Sections">
+        <a href="#loan">Your loan</a>
+        <a href="#compare">What if?</a>
+        <a href="#afford">Can I afford it?</a>
+        <a href="#working">Show the working</a>
+        <a href="https://github.com/taylare/roost">GitHub</a>
+    </nav>
+</header>
+
+<main>
+    <div class="hero">
+        <h1>A home loan calculator that shows its working.</h1>
+        <p>Move a slider and watch the loan change. Every figure comes from a Java engine that accrues interest daily and rounds to the cent.</p>
+    </div>
+
+    <section class="block" id="loan">
+        <h2>Your loan</h2>
+        <div class="split">
+            <form class="card" id="loanForm">
+                <div class="field"><label for="amount">Loan amount <output id="amountOut"></output></label>
+                    <input type="range" id="amount" min="50000" max="2000000" step="10000" value="600000"></div>
+                <div class="field"><label for="rate">Interest rate <output id="rateOut"></output></label>
+                    <input type="range" id="rate" min="1" max="12" step="0.05" value="6"></div>
+                <div class="field"><label for="years">Loan term <output id="yearsOut"></output></label>
+                    <input type="range" id="years" min="5" max="40" step="1" value="30"></div>
+                <div class="field">
+                    <span class="label">Repay</span>
+                    <div class="seg" role="group" aria-label="How often you repay" id="frequency">
+                        <button type="button" class="chip" data-value="WEEKLY" aria-pressed="false">Weekly</button>
+                        <button type="button" class="chip" data-value="FORTNIGHTLY" aria-pressed="false">Fortnightly</button>
+                        <button type="button" class="chip" data-value="MONTHLY" aria-pressed="true">Monthly</button>
+                    </div>
+                </div>
+                <div class="field"><label for="extra">Extra each repayment <output id="extraOut"></output></label>
+                    <input type="range" id="extra" min="0" max="3000" step="50" value="0"></div>
+                <div class="field"><label for="offset">Money in offset account <output id="offsetOut"></output></label>
+                    <input type="range" id="offset" min="0" max="300000" step="5000" value="0"></div>
+                <div class="field"><label for="interestOnly">Interest only for <output id="interestOnlyOut"></output></label>
+                    <input type="range" id="interestOnly" min="0" max="10" step="1" value="0"></div>
+                <div class="field"><label for="change">Rate change <output id="changeOut"></output></label>
+                    <input type="range" id="change" min="-2" max="3" step="0.25" value="0"></div>
+                <div class="field"><label for="after">which happens after <output id="afterOut"></output></label>
+                    <input type="range" id="after" min="6" max="60" step="6" value="12"></div>
+            </form>
+
+            <div class="card" aria-live="polite">
+                <p class="error" id="loanError" role="alert" hidden></p>
+                <div class="headline">
+                    <span id="repaymentLabel">Your repayment</span>
+                    <div class="big" id="repayment">...</div>
+                    <span id="repaymentNote"></span>
+                </div>
+                <div class="stats" id="loanStats"></div>
+                <div class="chart" id="loanChart"></div>
+                <div class="legend" id="loanLegend"></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="block" id="compare">
+        <h2>What if?</h2>
+        <p>Pick up to three changes to the loan above and see each one side by side with it.</p>
+        <div class="chips" id="scenarioChips"></div>
+        <div class="card">
+            <p class="error" id="compareError" role="alert" hidden></p>
+            <div class="tablewrap" id="compareTable"></div>
+            <div class="chart" id="compareChart"></div>
+            <div class="legend" id="compareLegend"></div>
+        </div>
+    </section>
+
+    <section class="block" id="afford">
+        <h2>Can I afford it?</h2>
+        <p>Checks the loan amount and rate above against a made-up lending policy, and explains each rule. It tests repayments at 3 points above your rate, as a safety margin.</p>
+        <div class="split">
+            <form class="card" id="affordForm">
+                <div class="two">
+                    <div class="field"><label for="income1">Your yearly income</label><input type="number" id="income1" min="0" step="1000" value="110000"></div>
+                    <div class="field"><label for="income2">Partner's income</label><input type="number" id="income2" min="0" step="1000" value="0"></div>
+                </div>
+                <div class="field"><label for="expenses">Living costs a month</label><input type="number" id="expenses" min="0" step="100" value="3000"></div>
+                <div class="two">
+                    <div class="field"><label for="debts">Loan repayments a month</label><input type="number" id="debts" min="0" step="50" value="0"></div>
+                    <div class="field"><label for="cards">Credit card limits</label><input type="number" id="cards" min="0" step="500" value="5000"></div>
+                </div>
+                <div class="two">
+                    <div class="field"><label for="dependants">Children or dependants</label><input type="number" id="dependants" min="0" max="20" value="0"></div>
+                    <div class="field"><label for="property">Property value</label><input type="number" id="property" min="0" step="10000" value="750000"></div>
+                </div>
+                <button class="btn" type="submit">Check this loan</button>
+                <p class="note" style="margin-top:10px">Nothing you type is stored.</p>
+            </form>
+            <div class="card" aria-live="polite">
+                <p class="error" id="affordError" role="alert" hidden></p>
+                <div id="affordResult"><p class="note">Press "Check this loan" to see the decision and the reason for it.</p></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="block" id="working">
+        <h2>Show the working</h2>
+        <p>Pick any repayment from the loan above to see exactly how its numbers were calculated.</p>
+        <div class="card">
+            <div class="field"><label for="pick">Repayment number <output id="pickOut"></output></label>
+                <input type="range" id="pick" min="1" max="360" step="1" value="1"></div>
+            <div class="formula" id="formula"></div>
+            <div class="tablewrap" style="margin-top:14px" id="scheduleTable"></div>
+            <button type="button" class="chip" id="showAll" style="margin-top:12px">Show the whole schedule</button>
+        </div>
+    </section>
+
+    <footer class="note">
+        <p>Roost is a demonstration project, not a lender. The lending rules and tax estimate are simplified and made up for the demo, and nothing here is financial advice.</p>
+    </footer>
+</main>
+
+<script src="/roost.js"></script>
+</body>
+</html>
