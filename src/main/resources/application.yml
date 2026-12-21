@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: roost
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    generator:
+      # Money is written as 1234.50, never 1.2345E+3
+      write-bigdecimal-as-plain: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
