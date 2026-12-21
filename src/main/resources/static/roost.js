@@ -434,6 +434,63 @@ $('affordForm').addEventListener('submit', (event) => {
 // Once a decision is showing, keep it in step with the loan sliders
 loanListeners.push(() => affordChecked && checkAffordability());
 
+/* ---------- Show the working ---------- */
+
+let showWholeSchedule = false;
+
+function drawFormula()
+{
+    const rows = current.result.schedule;
+    const row = rows[Number($('pick').value) - 1];
+    $('pickOut').textContent = row.number + ' of ' + rows.length + ', due ' + new Date(row.date + 'T00:00:00').toLocaleDateString('en-AU');
+
+    const offset = row.openingBalance - row.interestBearingBalance;
+    const lines = [
+        'Owed at the start                 ' + cents(row.openingBalance),
+        'Less offset money                 ' + cents(offset),
+        'Interest is charged on            ' + cents(row.interestBearingBalance),
+        '',
+        'Interest = ' + cents(row.interestBearingBalance) + ' x ' + row.annualRate + '% x ' + row.days + ' days / 365',
+        '         = ' + cents(row.interest) + '   (rounded to the cent, half up)',
+        '',
+        'You pay                           ' + cents(row.repayment),
+        '  of which interest               ' + cents(row.interest),
+        '  of which comes off the loan     ' + cents(row.principal),
+        '',
+        'Owed afterwards                   ' + cents(row.closingBalance)
+    ];
+    $('formula').textContent = lines.join('\n');
+}
+
+function drawSchedule()
+{
+    const rows = current.result.schedule;
+    const shown = showWholeSchedule ? rows : rows.slice(0, 12);
+    $('scheduleTable').replaceChildren(h('table', null,
+        h('thead', null, h('tr', null, ['No.', 'Date', 'Rate', 'Interest', 'Repayment', 'Off the loan', 'Still owing'].map((title) => h('th', null, title)))),
+        h('tbody', null, shown.map((row) => h('tr', null,
+            h('td', null, String(row.number)),
+            h('td', null, new Date(row.date + 'T00:00:00').toLocaleDateString('en-AU')),
+            h('td', null, row.annualRate + '%'),
+            h('td', null, cents(row.interest)),
+            h('td', null, cents(row.repayment)),
+            h('td', null, cents(row.principal)),
+            h('td', null, cents(row.closingBalance)))))
+    ));
+    $('showAll').textContent = showWholeSchedule ? 'Show the first 12 only' : 'Show the whole schedule (' + rows.length + ' repayments)';
+}
+
+$('pick').addEventListener('input', drawFormula);
+$('showAll').addEventListener('click', () => {
+    showWholeSchedule = !showWholeSchedule;
+    drawSchedule();
+});
+loanListeners.push(() => {
+    $('pick').max = current.result.schedule.length;
+    drawFormula();
+    drawSchedule();
+});
+
 /* ---------- Start ---------- */
 
 showSliderValues();
