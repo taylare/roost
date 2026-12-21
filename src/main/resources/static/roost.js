@@ -1,0 +1,272 @@
+/* Roost demo page. Plain JavaScript; every calculation happens in the Java API. */
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+
+/** Builds an element. Text is always set as text, never parsed as HTML. */
+function h(tag, attributes, ...children)
+{
+    const element = document.createElement(tag);
+    Object.entries(attributes || {}).forEach(([name, value]) => {
+        if (name.startsWith('on')) {
+            element.addEventListener(name.slice(2), value);
+        } else if (value !== false && value !== null && value !== undefined) {
+            element.setAttribute(name, value === true ? '' : value);
+        }
+    });
+    element.append(...children.flat().filter((child) => child !== null && child !== undefined));
+    return element;
+}
+
+const wholeDollars = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 });
+const exactDollars = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', currencyDisplay: 'narrowSymbol' });
+const money = (value) => wholeDollars.format(value);
+const cents = (value) => exactDollars.format(value);
+const monthYear = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-AU', { month: 'short', year: 'numeric' });
+
+/** 27 months reads as "2 years 3 months". */
+function duration(months)
+{
+    const years = Math.floor(months / 12);
+    const rest = months % 12;
+    const parts = [];
+    if (years) { parts.push(years + (years === 1 ? ' year' : ' years')); }
+    if (rest) { parts.push(rest + (rest === 1 ? ' month' : ' months')); }
+    return parts.join(' ') || 'no time';
+}
+
+async function post(path, body)
+{
+    let response;
+    try {
+        response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (error) {
+        return { ok: false, message: 'Cannot reach the server. Please try again in a moment.' };
+    }
+    const data = await response.json().catch(() => null);
+    if (response.ok) {
+        return { ok: true, data: data };
+    }
+    const fields = data && data.errors ? Object.entries(data.errors).map(([field, text]) => field + ' ' + text).join(', ') : '';
+    return { ok: false, message: fields || (data && data.detail) || 'Something went wrong (' + response.status + ').' };
+}
+
+function showError(id, message)
+{
+    $(id).hidden = !message;
+    $(id).textContent = message || '';
+}
+
+function debounce(fn, wait)
+{
+    let timer;
+    return () => {
+        clearTimeout(timer);
+        timer = setTimeout(fn, wait);
+    };
+}
+
+/* ---------- A small line chart, drawn as SVG ---------- */
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function svg(tag, attributes)
+{
+    const element = document.createElementNS(SVG, tag);
+    Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+    return element;
+}
+
+/** Draws balances by year. series: [{ name, colour, points: [amount at year 0, 1, 2...] }] */
+function lineChart(host, legend, series)
+{
+    const width = Math.max(280, host.clientWidth);
+    const height = 250;
+    const pad = { left: 56, right: 12, top: 12, bottom: 26 };
+    const years = Math.max(...series.map((s) => s.points.length - 1), 1);
+    const top = Math.max(...series.flatMap((s) => s.points), 1);
+    const x = (year) => pad.left + (year / years) * (width - pad.left - pad.right);
+    const y = (value) => height - pad.bottom - (value / top) * (height - pad.top - pad.bottom);
+
+    const root = svg('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': 'Amount owing over time' });
+
+    for (let i = 0; i <= 4; i += 1) {
+        const value = (top / 4) * i;
+        root.append(svg('line', { x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value), stroke: '#F2D9C4' }));
+        const label = svg('text', { x: pad.left - 8, y: y(value) + 4, 'text-anchor': 'end', class: 'axis' });
+        label.textContent = value >= 1000000 ? '$' + (value / 1000000).toFixed(1) + 'm' : '$' + Math.round(value / 1000) + 'k';
+        root.append(label);
+    }
+    for (let year = 0; year <= years; year += years > 20 ? 5 : years > 8 ? 2 : 1) {
+        const label = svg('text', { x: x(year), y: height - 8, 'text-anchor': 'middle', class: 'axis' });
+        label.textContent = year === 0 ? 'Now' : year + 'y';
+        root.append(label);
+    }
+
+    series.forEach((line) => {
+        const path = line.points.map((value, year) => (year ? 'L' : 'M') + x(year) + ' ' + y(value)).join(' ');
+        root.append(svg('path', { d: path, fill: 'none', stroke: line.colour, 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+    });
+
+    // Hovering (or touching) shows every line's balance for that year
+    const marker = svg('line', { y1: pad.top, y2: height - pad.bottom, stroke: '#3B2A23', 'stroke-dasharray': '3 3', visibility: 'hidden' });
+    root.append(marker);
+    const tip = h('div', { class: 'tip', hidden: true });
+
+    root.addEventListener('pointermove', (event) => {
+        const box = root.getBoundingClientRect();
+        const position = ((event.clientX - box.left) / box.width) * width;
+        const year = Math.max(0, Math.min(years, Math.round(((position - pad.left) / (width - pad.left - pad.right)) * years)));
+        marker.setAttribute('x1', x(year));
+        marker.setAttribute('x2', x(year));
+        marker.setAttribute('visibility', 'visible');
+        tip.replaceChildren(h('b', null, year === 0 ? 'Today' : 'After ' + year + (year === 1 ? ' year' : ' years')),
+            ...series.map((s) => h('div', null, s.name + ': ' + money(s.points[Math.min(year, s.points.length - 1)]))));
+        tip.hidden = false;
+        tip.style.left = x(year) / width > 0.5 ? '12%' : '58%';
+    });
+    root.addEventListener('pointerleave', () => {
+        marker.setAttribute('visibility', 'hidden');
+        tip.hidden = true;
+    });
+
+    host.replaceChildren(root, tip);
+    legend.replaceChildren(...series.map((s) => h('span', null, h('i', { style: 'background:' + s.colour }), s.name)));
+}
+
+/* ---------- Your loan ---------- */
+
+const PERIODS = { WEEKLY: 52, FORTNIGHTLY: 26, MONTHLY: 12 };
+const EVERY = { WEEKLY: 'a week', FORTNIGHTLY: 'a fortnight', MONTHLY: 'a month' };
+
+// Other sections register here to be told when the loan changes
+const loanListeners = [];
+const current = { request: null, result: null };
+
+function frequency()
+{
+    return document.querySelector('#frequency [aria-pressed="true"]').dataset.value;
+}
+
+/** Reads the sliders into the shape the API expects. */
+function loanRequest()
+{
+    const rate = Number($('rate').value);
+    const change = Number($('change').value);
+    return {
+        amount: Number($('amount').value),
+        annualRate: rate,
+        termYears: Number($('years').value),
+        frequency: frequency(),
+        interestOnlyYears: Math.min(Number($('interestOnly').value), Number($('years').value) - 1),
+        offsetBalance: Number($('offset').value),
+        extraRepayment: Number($('extra').value),
+        rateChanges: change === 0 ? [] : [{ afterMonths: Number($('after').value), annualRate: Math.max(0, rate + change) }]
+    };
+}
+
+function showSliderValues()
+{
+    const change = Number($('change').value);
+    $('amountOut').textContent = money($('amount').value);
+    $('rateOut').textContent = Number($('rate').value).toFixed(2) + '%';
+    $('yearsOut').textContent = $('years').value + ' years';
+    $('extraOut').textContent = money($('extra').value);
+    $('offsetOut').textContent = money($('offset').value);
+    $('interestOnlyOut').textContent = Number($('interestOnly').value) ? $('interestOnly').value + ' years' : 'not at all';
+    $('changeOut').textContent = change === 0 ? 'none' : (change > 0 ? '+' : '') + change.toFixed(2) + '%';
+    $('afterOut').textContent = duration(Number($('after').value));
+}
+
+/** Amount owing at the start and after each year, taken from the full schedule. */
+function balanceByYear(schedule, perYear)
+{
+    const points = [schedule[0].openingBalance];
+    for (let i = perYear - 1; i < schedule.length; i += perYear) {
+        points.push(schedule[i].closingBalance);
+    }
+    if (schedule.length % perYear !== 0) {
+        points.push(schedule[schedule.length - 1].closingBalance);
+    }
+    return points;
+}
+
+const stat = (label, value, saving) => h('div', { class: saving ? 'stat saving' : 'stat' }, h('span', null, label), h('b', null, value));
+
+function drawLoan()
+{
+    const { request, result, baseline } = current;
+    const summary = result.summary;
+    const perYear = PERIODS[request.frequency];
+
+    $('repaymentLabel').textContent = 'You pay ' + EVERY[request.frequency];
+    $('repayment').textContent = cents(summary.firstRepayment);
+    const notes = [];
+    if (summary.repaymentAfterInterestOnly !== null) {
+        notes.push('then ' + cents(summary.repaymentAfterInterestOnly) + ' once interest-only ends');
+    } else if (summary.highestRepayment > summary.firstRepayment) {
+        notes.push('rising to ' + cents(summary.highestRepayment) + ' after the rate change');
+    }
+    $('repaymentNote').textContent = notes.join(', ');
+
+    const saving = summary.interestSaved > 0;
+    $('loanStats').replaceChildren(
+        stat('Total interest', money(summary.totalInterest)),
+        stat('Total repaid', money(summary.totalRepaid)),
+        stat('Paid off', monthYear(summary.payoffDate)),
+        saving ? stat('Interest you save', money(summary.interestSaved), true) : null,
+        saving && summary.monthsSaved > 0 ? stat('Finished sooner by', duration(summary.monthsSaved), true) : null
+    );
+
+    const series = [{ name: 'Your loan', colour: '#F4823C', points: balanceByYear(result.schedule, perYear) }];
+    if (baseline) {
+        series.unshift({ name: 'Without extra or offset', colour: '#FFC9A0', points: balanceByYear(baseline.schedule, perYear) });
+        series[1].colour = '#0F8B8D';
+    }
+    lineChart($('loanChart'), $('loanLegend'), series);
+}
+
+let loanSequence = 0;
+
+async function updateLoan()
+{
+    const request = loanRequest();
+    const sequence = ++loanSequence;
+    const hasSavings = request.extraRepayment > 0 || request.offsetBalance > 0;
+
+    const [result, baseline] = await Promise.all([
+        post('/api/loans/calculate', request),
+        hasSavings ? post('/api/loans/calculate', { ...request, extraRepayment: 0, offsetBalance: 0 }) : null
+    ]);
+    // A newer slider movement has already asked again, so this answer is out of date
+    if (sequence !== loanSequence) {
+        return;
+    }
+    showError('loanError', result.ok ? '' : result.message);
+    if (!result.ok) {
+        return;
+    }
+    current.request = request;
+    current.result = result.data;
+    current.baseline = baseline && baseline.ok ? baseline.data : null;
+    drawLoan();
+    loanListeners.forEach((listener) => listener());
+}
+
+const loanChanged = debounce(updateLoan, 120);
+
+$('loanForm').addEventListener('input', () => {
+    showSliderValues();
+    loanChanged();
+});
+$('loanForm').addEventListener('submit', (event) => event.preventDefault());
+document.querySelectorAll('#frequency button').forEach((button) => button.addEventListener('click', () => {
+    document.querySelectorAll('#frequency button').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
+    updateLoan();
+}));
+window.addEventListener('resize', debounce(() => current.result && drawLoan(), 200));
+
+/* ---------- Start ---------- */
+
+showSliderValues();
+updateLoan();
