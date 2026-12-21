@@ -92,7 +92,7 @@ function lineChart(host, legend, series)
 
     for (let i = 0; i <= 4; i += 1) {
         const value = (top / 4) * i;
-        root.append(svg('line', { x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value), stroke: '#F2D9C4' }));
+        root.append(svg('line', { x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value), stroke: '#F4E6DA' }));
         const label = svg('text', { x: pad.left - 8, y: y(value) + 4, 'text-anchor': 'end', class: 'axis' });
         label.textContent = value >= 1000000 ? '$' + (value / 1000000).toFixed(1) + 'm' : '$' + Math.round(value / 1000) + 'k';
         root.append(label);
@@ -105,11 +105,15 @@ function lineChart(host, legend, series)
 
     series.forEach((line) => {
         const path = line.points.map((value, year) => (year ? 'L' : 'M') + x(year) + ' ' + y(value)).join(' ');
-        root.append(svg('path', { d: path, fill: 'none', stroke: line.colour, 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+        if (series.length === 1) {
+            const area = path + 'L' + x(line.points.length - 1) + ' ' + y(0) + 'L' + x(0) + ' ' + y(0) + 'Z';
+            root.append(svg('path', { d: area, fill: line.colour, 'fill-opacity': 0.12 }));
+        }
+        root.append(svg('path', { d: path, fill: 'none', stroke: line.colour, 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
     });
 
     // Hovering (or touching) shows every line's balance for that year
-    const marker = svg('line', { y1: pad.top, y2: height - pad.bottom, stroke: '#3B2A23', 'stroke-dasharray': '3 3', visibility: 'hidden' });
+    const marker = svg('line', { y1: pad.top, y2: height - pad.bottom, stroke: '#231A2E', 'stroke-dasharray': '3 3', visibility: 'hidden' });
     root.append(marker);
     const tip = h('div', { class: 'tip', hidden: true });
 
@@ -133,6 +137,19 @@ function lineChart(host, legend, series)
     host.replaceChildren(root, tip);
     legend.replaceChildren(...series.map((s) => h('span', null, h('i', { style: 'background:' + s.colour }), s.name)));
 }
+
+/** Tells the CSS how much of each slider's track to colour in. */
+function paintSliders()
+{
+    document.querySelectorAll('input[type="range"]').forEach((slider) => {
+        const span = slider.max - slider.min;
+        const fill = span > 0 ? ((slider.value - slider.min) / span) * 100 : 0;
+        slider.style.setProperty('--fill', fill + '%');
+    });
+}
+
+// Repaint after any slider moves, once the other handlers have adjusted their limits
+document.addEventListener('input', () => requestAnimationFrame(paintSliders));
 
 /* ---------- Your loan ---------- */
 
@@ -220,12 +237,13 @@ function drawLoan()
         saving && summary.monthsSaved > 0 ? stat('Finished sooner by', duration(summary.monthsSaved), true) : null
     ].filter(Boolean));
 
-    const series = [{ name: 'Your loan', colour: '#F4823C', points: balanceByYear(result.schedule, perYear) }];
+    const series = [{ name: 'Your loan', colour: '#FF7A1A', points: balanceByYear(result.schedule, perYear) }];
     if (baseline) {
-        series.unshift({ name: 'Without extra or offset', colour: '#FFC9A0', points: balanceByYear(baseline.schedule, perYear) });
-        series[1].colour = '#0F8B8D';
+        series.unshift({ name: 'Without extra or offset', colour: '#FFC7A3', points: balanceByYear(baseline.schedule, perYear) });
+        series[1].colour = '#00B3AD';
     }
     lineChart($('loanChart'), $('loanLegend'), series);
+    requestAnimationFrame(paintSliders);
 }
 
 let loanSequence = 0;
@@ -290,7 +308,7 @@ const SCENARIOS = [
     { id: 'fortnight', name: 'Pay half each fortnight', change: (loan) => ({ frequency: 'FORTNIGHTLY', extraRepayment: topUpToHalf(loan) }) }
 ];
 const chosen = new Set(['up1', 'extra']);
-const LINE_COLOURS = ['#F4823C', '#B3261E', '#0F8B8D', '#3B2A23'];
+const LINE_COLOURS = ['#FF7A1A', '#FF4D7D', '#00B3AD', '#6B4EE6'];
 let compareSequence = 0;
 let lastComparison = null;
 
